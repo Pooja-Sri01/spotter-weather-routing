@@ -9,15 +9,39 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Load environment variables from backend/.env
 load_dotenv(BASE_DIR / ".env")
 
+def _env_list(name: str, strip_trailing_slash: bool = False) -> list[str]:
+    raw = os.getenv(name, "")
+    values = []
+    for item in raw.split(","):
+        cleaned = item.strip()
+        if strip_trailing_slash:
+            cleaned = cleaned.rstrip("/")
+        if cleaned and cleaned != "*":
+            values.append(cleaned)
+    return values
+
+
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(items))
+
+
+IS_RENDER = bool(os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME"))
+RENDER_EXTERNAL_HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+
 # Security settings
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY") or (
     "django-insecure-development-key-change-before-deployment"
+    if not IS_RENDER
+    else ""
 )
 
-DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() == "true"
+DEBUG = os.getenv("DJANGO_DEBUG", "False").lower() == "true"
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+ALLOWED_HOSTS = _unique(
+    ["localhost", "127.0.0.1"]
+    + _env_list("DJANGO_ALLOWED_HOSTS")
+    + ([RENDER_EXTERNAL_HOSTNAME] if RENDER_EXTERNAL_HOSTNAME else [])
+)
 
 # Installed applications
 INSTALLED_APPS = [
@@ -99,14 +123,36 @@ USE_TZ = True
 
 # Static files
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# CORS configuration
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+# CORS & CSRF configuration
+CORS_ALLOW_ALL_ORIGINS = False
+
+CORS_ALLOWED_ORIGINS = _unique(
+    [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    + _env_list("CORS_ALLOWED_ORIGINS", strip_trailing_slash=True)
+)
+
+CSRF_TRUSTED_ORIGINS = _unique(
+    [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ]
+    + CORS_ALLOWED_ORIGINS
+    + _env_list("CSRF_TRUSTED_ORIGINS", strip_trailing_slash=True)
+    + (
+        [f"https://{RENDER_EXTERNAL_HOSTNAME}"]
+        if RENDER_EXTERNAL_HOSTNAME
+        else []
+    )
+)
 
 # OpenRouteService API key
 ORS_API_KEY = os.getenv("ORS_API_KEY", "")

@@ -25,6 +25,7 @@ SPOTTER is a full-stack weather-aware truck routing and safety intelligence appl
 - [Project Folder Structure](#project-folder-structure)
 - [Installation and Setup](#installation-and-setup)
 - [Environment Variables](#environment-variables)
+- [Deployment (Render & Vercel)](#deployment-render--vercel)
 - [API Documentation](#api-documentation)
 - [Testing and Verification](#testing-and-verification)
 - [Screenshots / Demo](#screenshots--demo)
@@ -169,6 +170,7 @@ spotter-weather-routing/
 ├── backend/
 │   ├── .env.example
 │   ├── manage.py
+│   ├── requirements.txt
 │   ├── config/
 │   │   ├── __init__.py
 │   │   ├── asgi.py
@@ -199,6 +201,7 @@ spotter-weather-routing/
 │       ├── test_assessment_verification.py
 │       └── test_routing.py
 └── frontend/
+    ├── .env.example
     ├── .gitignore
     ├── .oxlintrc.json
     ├── README.md
@@ -249,7 +252,7 @@ cd spotter-weather-routing
 cd backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1
-pip install django djangorestframework django-cors-headers requests python-dotenv
+pip install -r requirements.txt
 ```
 
 Create `backend/.env` from `backend/.env.example`:
@@ -258,7 +261,7 @@ Create `backend/.env` from `backend/.env.example`:
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and provide your actual `ORS_API_KEY` and `WEATHERAPI_KEY`. Then run migrations and start the Django server:
+Edit `backend/.env` and provide your actual `ORS_API_KEY` and `WEATHERAPI_KEY` (and keep `DJANGO_DEBUG=True` for local development). Then run migrations and start the Django server:
 
 ```powershell
 python manage.py migrate
@@ -277,22 +280,72 @@ npm run dev
 
 Open `http://localhost:5173/` in your browser.
 
-> **API Base URL Note:** In [`frontend/src/App.tsx`](frontend/src/App.tsx), `API_URL` and `GEOCODE_URL` point to `http://127.0.0.1:8000/api/routes/` and `http://127.0.0.1:8000/api/geocode/`. If you run Django on a different host or port, update those constants and `CORS_ALLOWED_ORIGINS` / `ALLOWED_HOSTS` in `backend/config/settings.py`.
+> **API Base URL Note:** [`frontend/src/App.tsx`](frontend/src/App.tsx) reads `import.meta.env.VITE_API_BASE_URL` and falls back to `http://127.0.0.1:8000` for local development. Use [`frontend/.env.example`](frontend/.env.example) if you need to override the local backend URL.
 
 ---
 
 ## Environment Variables
 
-Configured in `backend/.env` (loaded via `python-dotenv` in `backend/config/settings.py`):
+### Backend (`backend/.env` or Render Environment)
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `ORS_API_KEY` | Yes | `""` | API key for OpenRouteService HGV routing and HeiGIT Pelias geocoding |
 | `WEATHERAPI_KEY` | Yes | `None` | API key for WeatherAPI 3-day hourly forecast retrieval |
-| `DJANGO_SECRET_KEY` | No (dev) / Yes (prod) | Built-in dev key | Django cryptographic signing secret key |
-| `DJANGO_DEBUG` | No | `"True"` | Enables/disables Django debug mode (`"True"` / `"False"`) |
+| `DJANGO_SECRET_KEY` | Yes (prod) / No (dev) | Local fallback (disabled on Render) | Django cryptographic signing secret key |
+| `DJANGO_DEBUG` | No | `"False"` | Enables/disables Django debug mode (`"True"` for local dev, `"False"` in production) |
+| `DJANGO_ALLOWED_HOSTS` | No (auto on Render) | `localhost,127.0.0.1` + `RENDER_EXTERNAL_HOSTNAME` | Comma-separated allowed hostnames |
+| `CORS_ALLOWED_ORIGINS` | Yes (prod) | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated frontend origins allowed to call Django |
+| `CSRF_TRUSTED_ORIGINS` | No (auto-includes CORS & Render) | Localhost + `CORS_ALLOWED_ORIGINS` + Render URL | Comma-separated trusted origins for CSRF |
 
-Use [`backend/.env.example`](backend/.env.example) as a reference template; never commit `backend/.env`.
+### Frontend (`frontend/.env.local` or Vercel Environment)
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `VITE_API_BASE_URL` | Yes (prod) / No (dev) | `http://127.0.0.1:8000` | Base URL of the Django backend API (e.g., `https://your-service.onrender.com`) |
+
+Use [`backend/.env.example`](backend/.env.example) and [`frontend/.env.example`](frontend/.env.example) as reference templates; never commit real `.env` files.
+
+---
+
+## Deployment (Render & Vercel)
+
+### 1. Deploy Backend on Render (Web Service)
+
+- **Root Directory:** `backend`
+- **Build Command:**
+  ```bash
+  pip install -r requirements.txt && python manage.py migrate
+  ```
+- **Start Command:**
+  ```bash
+  gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+  ```
+- **Database Note:** SQLite is sufficient because `routing/models.py` defines no persistent application models and all route/weather queries are computed statelessly per request.
+- **Render Environment Variables:**
+  - `ORS_API_KEY` = your OpenRouteService API key
+  - `WEATHERAPI_KEY` = your WeatherAPI key
+  - `DJANGO_SECRET_KEY` = a strong random production secret key
+  - `DJANGO_DEBUG` = `False`
+  - `CORS_ALLOWED_ORIGINS` = `https://<your-vercel-domain>.vercel.app` (updated after Vercel deployment)
+
+*(Render automatically sets `RENDER` and `RENDER_EXTERNAL_HOSTNAME`, which `settings.py` adds to `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.)*
+
+### 2. Deploy Frontend on Vercel
+
+- **Root Directory:** `frontend`
+- **Framework Preset:** `Vite`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Vercel Environment Variables:**
+  - `VITE_API_BASE_URL` = `https://<your-render-service>.onrender.com` (no trailing slash needed)
+
+### 3. Connect & Test the Deployed Application
+
+1. Deploy the Django backend on Render first and copy its public `https://<your-render-service>.onrender.com` URL.
+2. Set `VITE_API_BASE_URL` in Vercel to that Render URL and deploy the frontend.
+3. Copy your Vercel URL (`https://<your-vercel-domain>.vercel.app`), set `CORS_ALLOWED_ORIGINS` (and optionally `CSRF_TRUSTED_ORIGINS`) on Render to that exact origin (no wildcard `*`), and redeploy Render if needed.
+4. Open the Vercel site, enter an origin and destination (e.g., `Coimbatore, Tamil Nadu` to `Pollachi, Tamil Nadu`), submit the form, and confirm in browser DevTools Network tab that `/api/geocode/` and `/api/routes/` return HTTP `200` from Render and the map, heatmap, and forecast slider update normally.
 
 ---
 
