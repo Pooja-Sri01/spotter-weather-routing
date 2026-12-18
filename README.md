@@ -484,4 +484,4 @@ Capture and attach the following screens when preparing an assessment demo or po
 - **Project:** SPOTTER – Weather-Aware Truck Routing
 - **Repository:** [github.com/Pooja-Sri01/spotter-weather-routing](https://github.com/Pooja-Sri01/spotter-weather-routing)
 - **Author:** Pooja Sri
-- **LinkedIn / Portfolio:** *Add profile link here*
+- **LinkedIn / Portfolio:** https://www.linkedin.com/in/pooja-sri-s-31b252328/
